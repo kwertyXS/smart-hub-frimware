@@ -43,7 +43,7 @@ QEMU создаёт виртуальную плату, загружает ядр
 | Путь | Назначение |
 | --- | --- |
 | `Makefile` | Удобные команды поверх Buildroot |
-| `apps/smarthub-demo/` | Исходники учебного C++-приложения и его CMakeLists.txt |
+| `apps/smarthub-demo/` | Исходники учебного Rust-приложения, Cargo.toml и Cargo.lock |
 | `buildroot-external/external.desc` | Имя внешнего дерева: SMARTHUB |
 | `buildroot-external/Config.in` | Меню собственных пакетов |
 | `buildroot-external/external.mk` | Подключение рецептов из `package/*/*.mk` |
@@ -84,6 +84,10 @@ make run
 зафиксированный SHA-256. Сборка использует готовый toolchain Bootlin с glibc.
 QEMU для хоста также собирается Buildroot; системная установка QEMU не нужна.
 Необходимые пакеты Buildroot и их источники загружаются при первой сборке.
+Для приложения Buildroot также загружает свою зафиксированную версию Rust
+и стандартную библиотеку для ARM64. Они устанавливаются в `output/.../host/`,
+а в образ VM попадает готовое приложение. Для нативной разработки на ноутбуке
+нужны установленные Rust и Cargo.
 
 Внешнее дерево содержит небольшой патч pkgconf 2.3.0: он сохраняет UTF-8
 в путях к библиотекам при передаче флагов в Meson. Это необходимо для
@@ -193,19 +197,26 @@ toolchain или системной libc требует чистой сборк�
 Кэш и результаты при обычной работе сохраняются. Редактирование кода в
 `apps/` и повторная упаковка образа не требуют `clean` или `distclean`.
 
-## CLion
+## Rust в CLion / RustRover
 
 Для обзора всего проекта откройте его корень. Исключите `.cache/`, `dl/`,
 `output/`, `reports/` и `build/` из индексации. Команды Makefile доступны в
 терминале IDE.
 
-Учебный C++-модуль можно открыть как CMake-проект по
-`apps/smarthub-demo/CMakeLists.txt`. Обычный профиль собирает его для ноутбука.
-Для ARM-профиля нужен CMake toolchain file, созданный Buildroot:
-`output/qemu-aarch64/host/share/buildroot/toolchainfile.cmake`.
-Путь передаётся параметром `-DCMAKE_TOOLCHAIN_FILE=/абсолютный/путь/к/файлу`.
-ARM-бинарник запускается в гостевой системе; отладка через GDB/SSH — отдельная
-настройка, пока она не добавлена в каркас.
+В CLion установите официальный Rust-плагин; также можно использовать RustRover.
+Откройте Cargo-проект по `apps/smarthub-demo/Cargo.toml`. Обычный запуск Cargo
+собирает программу для ноутбука. Например, из корня репозитория:
+
+```sh
+cargo run --manifest-path apps/smarthub-demo/Cargo.toml -- --hello
+cargo fmt --manifest-path apps/smarthub-demo/Cargo.toml -- --check
+```
+
+Сборка ARM-версии для прошивки выполняется через `make build` и
+`make br TARGET=smarthub-demo-rebuild`: Buildroot настраивает Cargo,
+целевую стандартную библиотеку, кросс-компилятор и sysroot. ARM-бинарник
+запускается в гостевой системе. Отладка через GDB/SSH — отдельная настройка,
+пока она не добавлена в каркас.
 
 ## Измерения ресурсов
 

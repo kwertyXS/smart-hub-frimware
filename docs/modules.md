@@ -1,20 +1,24 @@
-# Как создавать модули
+# Как создавать Rust-модули
 
-Сейчас под модулем понимаем обычное Linux-приложение или библиотеку, включённую
-в прошивку как **пакет Buildroot**. Будущая система плагинов AI Router ещё не
-спроектирована. Драйверы и модули ядра Linux — отдельный механизм.
+Собственные приложения SmartHub пишутся на Rust. Сейчас под модулем понимаем
+обычное Linux-приложение или библиотеку, включённую в прошивку как **пакет
+Buildroot**. Будущая система плагинов AI Router ещё не спроектирована.
+Драйверы и модули ядра Linux — отдельный механизм. Сторонние C/C++-библиотеки
+можно подключать при необходимости.
 
 ## Работающий пример: smarthub-demo
 
-В репозитории есть учебное C++17-приложение с CMake. Оно включено в defconfig
-и устанавливается как `/usr/bin/smarthub-demo`. Само при загрузке не запускается.
-Выбор языка основного движка остаётся между C++ и Rust.
+В репозитории есть учебное Rust-приложение без внешних зависимостей. Оно
+включено в defconfig и устанавливается как `/usr/bin/smarthub-demo`.
+Само при загрузке не запускается. Это пример сборки и запуска, голосовой
+движок и AI Router ещё не реализованы.
 
 ```text
 apps/smarthub-demo/
-  CMakeLists.txt                  Как собрать программу
+  Cargo.toml                      Имя, версия и параметры приложения
+  Cargo.lock                      Зафиксированные версии зависимостей
   LICENSE                         Лицензия исходников пакета
-  src/main.cpp                    Код CLI
+  src/main.rs                     Код CLI
 buildroot-external/package/smarthub-demo/
   Config.in                       Переключатель пакета в menuconfig
   smarthub-demo.mk                 Рецепт интеграции с Buildroot
@@ -29,12 +33,13 @@ smarthub-demo --hello
 ```
 
 Ожидаемый ответ последней команды: `Hello from SmartHub!`.
-Автоматически выполнить эту проверку в VM с сохранением лога: `make smoke`.
+Автоматическая проверка в VM с сохранением лога: `make smoke`.
 
-## Как связаны CMake и Buildroot
+## Как связаны Cargo и Buildroot
 
-`CMakeLists.txt` описывает само приложение: исходники, библиотеки, стандарт
-языка и установку бинарника. Он подходит и для сборки на ноутбуке.
+`Cargo.toml` описывает приложение: имя, версию, редакцию Rust и зависимости.
+Исходник `src/main.rs` — точка входа исполняемой программы. Cargo умеет собрать
+этот же код для ноутбука и для целевой архитектуры.
 
 Рецепт `smarthub-demo.mk` описывает место приложения в прошивке:
 
@@ -42,22 +47,40 @@ smarthub-demo --hello
 SMARTHUB_DEMO_VERSION = 0.1.0
 SMARTHUB_DEMO_SITE = $(BR2_EXTERNAL_SMARTHUB_PATH)/../apps/smarthub-demo
 SMARTHUB_DEMO_SITE_METHOD = local
+SMARTHUB_DEMO_OVERRIDE_SRCDIR_RSYNC_EXCLUSIONS = --exclude target/
 SMARTHUB_DEMO_LICENSE = MIT
 SMARTHUB_DEMO_LICENSE_FILES = LICENSE
 
-$(eval $(cmake-package))
+$(eval $(cargo-package))
 ```
 
 `SITE_METHOD = local` берёт исходники из нашего репозитория. Buildroot
-синхронизирует их в рабочий каталог `output/qemu-aarch64/build/smarthub-demo-custom/`.
-`cmake-package` добавляет этапы настройки, сборки и установки. Он передаёт
-CMake кросс-компилятор, sysroot и префикс установки `/usr`.
-Поэтому `install(... DESTINATION bin)` помещает бинарник в `/usr/bin` будущего
-образа. Компилятор на ARM-устройстве для этого не нужен.
+синхронизирует их в рабочий каталог `output/qemu-aarch64/build/smarthub-demo-0.1.0/`.
+Локальный Cargo-кэш `target/` исключён из этой синхронизации, чтобы нативная
+сборка на ноутбуке не копировалась в рабочее дерево ARM-пакета.
+`cargo-package` добавляет этапы сборки и установки. Buildroot предоставляет
+компилятор Rust, стандартную библиотеку для ARM64, C-linker и sysroot.
+Текущая цель — `aarch64-unknown-linux-gnu`. Бинарник устанавливается в
+`/usr/bin` будущего образа. Rust и Cargo внутри VM для запуска не нужны.
+
+Пункт `Config.in` содержит требования к поддержке архитектуры и включает
+компилятор хоста:
+
+```kconfig
+config BR2_PACKAGE_SMARTHUB_DEMO
+    bool "smarthub-demo"
+    depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+    select BR2_PACKAGE_HOST_RUSTC
+```
+
+Buildroot использует собственную закреплённую версию Rust. Версия `rustc`,
+установленная на ноутбуке, используется для нативной разработки. Поле
+`rust-version` в Cargo.toml задаёт минимальную поддерживаемую версию языка,
+а не устанавливает конкретный toolchain.
 
 ## Изменить и пересобрать один модуль
 
-Исходник редактируется в `apps/smarthub-demo/src/main.cpp`. После изменения
+Исходник редактируется в `apps/smarthub-demo/src/main.rs`. После изменения
 на ноутбуке:
 
 ```sh
@@ -71,35 +94,59 @@ make run
 запускает его. Уже работающая VM продолжает использовать прежний образ;
 для проверки новой версии завершите её через `poweroff` и запустите снова.
 
-При изменении параметров настройки или зависимостей CMake:
-
-```sh
-make br TARGET=smarthub-demo-reconfigure
-make build
-```
-
 Один `make build` не отслеживает произвольные изменения локальных исходников
 уже собранного пакета. Для такого рабочего цикла нужен `*-rebuild`.
+`*-reconfigure` также доступен, если нужно перезапустить этап настройки пакета.
 
-## Добавить новый C++-модуль
+## Быстрые проверки на ноутбуке
+
+Для логики, которой не нужно ARM-оборудование, удобно собирать тот же код
+нативно. Из корня репозитория:
+
+```sh
+cargo run --manifest-path apps/smarthub-demo/Cargo.toml --offline --locked -- --hello
+cargo build --manifest-path apps/smarthub-demo/Cargo.toml --offline --locked
+cargo fmt --manifest-path apps/smarthub-demo/Cargo.toml -- --check
+```
+
+Эта сборка создаёт x86_64-бинарник для текущего ноутбука в
+`apps/smarthub-demo/target/`. Версия, собранная Buildroot, — AArch64-бинарник
+для VM. Проверка интеграции с образом проходит через `make smoke` в QEMU.
+Каталоги `target/` исключены из Git, Cargo.toml и Cargo.lock хранятся в Git.
+
+В CLion с Rust-плагином или RustRover можно открыть
+`apps/smarthub-demo/Cargo.toml` и запускать те же Cargo-команды из IDE.
+
+## Добавить новый Rust-модуль
 
 Например, для `smarthub-router`:
 
-1. Создайте `apps/smarthub-router/` с кодом, `CMakeLists.txt` и лицензией.
-   За основу можно взять `apps/smarthub-demo/`, переименовав проект и бинарник.
+1. Создайте Cargo-проект без вложенного Git-репозитория:
+
+   ```sh
+   cargo new --bin --vcs none apps/smarthub-router
+   cp LICENSE apps/smarthub-router/LICENSE
+   cargo generate-lockfile --manifest-path apps/smarthub-router/Cargo.toml --offline
+   ```
+
+   В Cargo.toml задайте `license = "MIT"` и `publish = false`, если модуль
+   использует лицензию проекта и не предназначен для публикации на crates.io.
+   Если лицензия другая, укажите её и соответствующий файл.
+
 2. Создайте `buildroot-external/package/smarthub-router/Config.in`:
 
    ```kconfig
    config BR2_PACKAGE_SMARTHUB_ROUTER
        bool "smarthub-router"
-       depends on BR2_INSTALL_LIBSTDCPP
+       depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+       select BR2_PACKAGE_HOST_RUSTC
        help
          SmartHub request router.
    ```
 
-3. Создайте `smarthub-router.mk` рядом, заменив префикс переменных на
-   `SMARTHUB_ROUTER` и путь на `apps/smarthub-router`. Если лицензия другая,
-   укажите её вместо MIT.
+3. Создайте `smarthub-router.mk` рядом, заменив префикс переменных примера на
+   `SMARTHUB_ROUTER` и путь на `apps/smarthub-router`. Укажите версию и лицензию
+   своего приложения.
 4. Добавьте в меню `buildroot-external/Config.in` строку:
 
    ```kconfig
@@ -119,43 +166,28 @@ make build
 `Config.in` подключается явно. Имена с дефисом в переменных становятся
 именами с подчёркиванием: `smarthub-router` → `SMARTHUB_ROUTER`.
 
-Если модуль использует, например, библиотеку из другого пакета, рецепт
-указывает её в `SMARTHUB_ROUTER_DEPENDENCIES`, а `Config.in` должен корректно
-выбирать пакет библиотеки с учётом его ограничений. Одного `find_package`
-в CMake недостаточно, чтобы Buildroot автоматически включил библиотеку.
+## Внешние зависимости
 
-## Быстрые проверки на ноутбуке
+Cargo.lock хранит точные версии зависимостей. Buildroot собирает Cargo-пакеты
+с `--offline --locked`: к этому моменту исходники зависимостей уже должны быть
+доступны. У `smarthub-demo` внешних зависимостей нет, поэтому дополнительная
+подготовка для него не нужна.
 
-Для логики, которой не нужно ARM-оборудование, удобно собирать тот же код
-нативно. Это быстрее запуска VM и подходит для обычной отладки в CLion:
+Для локальных/override-исходников автоматический этап загрузки и vendoring
+Buildroot пропускается. После добавления crate требуется отдельно подготовить
+его зависимости. Один вариант — выполнить из каталога приложения
+`cargo vendor --locked vendor` и добавить выведенные секции `[source.*]` в
+его `.cargo/config.toml`, сохранив другие настройки, если они уже есть.
+Относительный путь `vendor` должен соответствовать расположению приложения.
+Для сборки после клонирования vendored-исходники также должны быть доступны
+через Git или явно описанный этап подготовки.
 
-```sh
-cmake -S apps/smarthub-demo -B build/native-demo -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/native-demo
-./build/native-demo/smarthub-demo --hello
-```
+Для пакета с загрузкой исходников из release-архива Buildroot умеет выполнять
+vendoring сам; тогда нужны закреплённые версии и корректные хеши архива.
 
-Эта сборка создаёт x86_64-бинарник для текущего ноутбука. Версия, собранная
-Buildroot, — AArch64-бинарник для VM. Проверка интеграции с образом проходит
-в QEMU.
-
-## Если модуль на Rust
-
-Для Rust исходники приложения также находятся в `apps/<имя>/`, с `Cargo.toml`,
-`Cargo.lock`, `src/` и лицензией. В рецепте используется `$(eval $(cargo-package))`
-вместо `cmake-package`. Пункт `Config.in` должен зависеть от
-`BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS` и выбирать
-`BR2_PACKAGE_HOST_RUSTC`, как в руководстве Buildroot. Текущая цель с glibc —
-`aarch64-unknown-linux-gnu`.
-
-`Cargo.lock` хранится в Git. Buildroot обеспечивает кросс-компиляцию и установку
-бинарника. Для внешних зависимостей Cargo нужно также обеспечить vendoring:
-при обычной загрузке исходников Buildroot выполняет его автоматически,
-а для локальных/override-исходников подготовку зависимостей требуется настроить
-отдельно. Сборка Cargo-пакетов в Buildroot использует `--offline --locked`.
-
-Пример Rust-пакета в текущий каркас ещё не включён. Рабочий учебный пример
-здесь — C++; добавление Rust не требует менять ОС или переходить на другую VM.
+Если crate использует системную C/C++-библиотеку, соответствующий пакет
+указывается в `*_DEPENDENCIES`, а его выбор и ограничения — в Config.in.
+Cargo-зависимость сама по себе не включает системную библиотеку в Buildroot.
 
 ## Если модуль должен запускаться при загрузке
 
@@ -168,7 +200,7 @@ Buildroot, — AArch64-бинарник для VM. Проверка интегр
 При запуске модуля вручную внутри VM его ресурсы можно смотреть командами
 `ps`, `free -m`, `smarthub-resources` и в `/proc/<PID>/status`.
 
-Источники: [свои пакеты Buildroot](https://buildroot.org/downloads/manual/manual.html#adding-packages),
-[CMake-пакеты](https://buildroot.org/downloads/manual/manual.html#_infrastructure_for_cmake_based_packages),
-[Cargo-пакеты](https://buildroot.org/downloads/manual/manual.html#_infrastructure_for_cargo_based_packages),
-[работа с локальными исходниками](https://buildroot.org/downloads/manual/manual.html#_using_buildroot_during_development).
+Источники: [Cargo-пакеты Buildroot](https://buildroot.org/downloads/manual/manual.html#_infrastructure_for_cargo_based_packages),
+[локальные исходники](https://buildroot.org/downloads/manual/manual.html#_using_buildroot_during_development),
+[Cargo.toml](https://doc.rust-lang.org/cargo/reference/manifest.html),
+[cargo vendor](https://doc.rust-lang.org/cargo/commands/cargo-vendor.html).
