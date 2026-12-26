@@ -1,0 +1,25 @@
+/.cache/
+/output/
+/dl/
+/reports/
+*.log
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editor and language build files
+.idea/
+.vscode/
+__pycache__/
+*.py[cod]
+/build/
+cmake-build-*/
+/target/
+
+# Desktop metadata
+.DS_Store
+Thumbs.db
