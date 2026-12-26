@@ -1,0 +1,2 @@
+# Unified diff context intentionally contains space prefixes before tabs.
+*.patch -whitespace

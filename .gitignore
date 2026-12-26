@@ -16,9 +16,11 @@
 .vscode/
 __pycache__/
 *.py[cod]
-/build/
+build/
 cmake-build-*/
-/target/
+target/
+compile_commands.json
+CMakeUserPresets.json
 
 # Desktop metadata
 .DS_Store

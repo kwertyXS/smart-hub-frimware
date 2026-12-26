@@ -1,0 +1,6 @@
+config BR2_PACKAGE_SMARTHUB_DEMO
+	bool "smarthub-demo"
+	depends on BR2_INSTALL_LIBSTDCPP
+	help
+	  Small C++ command-line example for the SmartHub development image.
+	  It is run manually and does not start a background service.

@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+printf '\nSMARTHUB_RESOURCES_BEGIN\n'
+date -u
+uname -a
+printf '\nBoot arguments:\n'
+cat /proc/cmdline
+printf '\nMemory (kB from /proc/meminfo):\n'
+grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached|SReclaimable|Slab|SUnreclaim|KernelStack|PageTables|Shmem|SwapTotal|SwapFree):' /proc/meminfo
+printf '\nFilesystem (KiB):\n'
+df -k /
+printf '\nProcesses (RSS/virtual size in KiB; shared pages may be counted repeatedly):\n'
+printf 'PID\tRSS\tVSZ\tNAME\n'
+for status in /proc/[0-9]*/status; do
+    [ -r "$status" ] || continue
+    awk '
+        /^Name:/ { name=$2 }
+        /^Pid:/ { pid=$2 }
+        /^VmRSS:/ { rss=$2 }
+        /^VmSize:/ { vsz=$2 }
+        END { if (rss != "") printf "%s\t%s\t%s\t%s\n", pid, rss, vsz, name }
+    ' "$status" 2>/dev/null || true
+done
+printf '\nSMARTHUB_RESOURCES_END\n'

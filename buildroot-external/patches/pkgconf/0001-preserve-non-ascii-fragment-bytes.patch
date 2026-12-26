@@ -1,0 +1,19 @@
+pkgconf: preserve non-ASCII bytes when quoting compiler flags
+
+Escaping each byte of a UTF-8 path separately produces invalid UTF-8 for
+Meson subprocess decoding. Only ASCII bytes can be shell metacharacters;
+keep non-ASCII bytes intact while retaining existing ASCII quoting.
+
+Upstream: Not submitted [local compatibility fix for pkgconf 2.3.0]
+
+--- a/libpkgconf/fragment.c
++++ b/libpkgconf/fragment.c
+@@ -463,7 +463,7 @@ fragment_quote(const pkgconf_fragment_t *frag)
+ 
+ 	for (; *src; src++)
+ 	{
+-		if (((*src < ' ') ||
++		if ((unsigned char) *src < 0x80 && ((*src < ' ') ||
+ 		    (*src >= (' ' + (frag->merged ? 1 : 0)) && *src < '$') ||
+ 		    (*src > '$' && *src < '(') ||
+ 		    (*src > ')' && *src < '+') ||
