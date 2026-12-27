@@ -1,0 +1,35 @@
+#!/bin/sh
+DAEMON=/usr/bin/smarthub-runtime
+PIDFILE=/run/smarthub-runtime.pid
+case "$1" in
+    start)
+        if start-stop-daemon --stop --test --quiet --pidfile "$PIDFILE" --exec "$DAEMON"; then
+            echo 'SmartHub is already running'; exit 0
+        fi
+        mkdir -p /var/lib/smarthub
+        "$DAEMON" check-config --config /etc/smarthub/config.json || exit 1
+        printf 'Starting SmartHub: '
+        "$DAEMON" serve --config /etc/smarthub/config.json >>/var/log/smarthub-runtime.log 2>&1 &
+        echo $! > "$PIDFILE"
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if "$DAEMON" ctl health >/dev/null 2>&1; then echo OK; exit 0; fi
+            kill -0 "$(cat "$PIDFILE")" 2>/dev/null || break
+            sleep 0.3
+        done
+        echo FAIL
+        tail -n 10 /var/log/smarthub-runtime.log
+        "$0" stop
+        exit 1;;
+    stop)
+        start-stop-daemon --stop --quiet --pidfile "$PIDFILE" --exec "$DAEMON" || true
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            start-stop-daemon --stop --test --quiet --pidfile "$PIDFILE" --exec "$DAEMON" || break
+            sleep 0.2
+        done
+        start-stop-daemon --stop --signal KILL --quiet --pidfile "$PIDFILE" --exec "$DAEMON" 2>/dev/null || true
+        rm -f "$PIDFILE";;
+    restart)
+        "$0" stop
+        "$0" start;;
+    *) echo "Usage: $0 {start|stop|restart}"; exit 1;;
+esac

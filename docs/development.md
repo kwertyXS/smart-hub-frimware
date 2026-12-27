@@ -1,7 +1,8 @@
 # Разработка SmartHub Firmware
 
 Контекст и решения: [PROJECT.md](../PROJECT.md). Железа пока нет; первый стенд —
-Linux AArch64 в QEMU. Голосового движка и AI Router в текущем образе ещё нет.
+Linux AArch64 в QEMU. В образе есть ресурсный прототип хаба; нейромодель слова
+активации, AEC и физическое аудио пока отсутствуют. Подробнее: [runtime](runtime.md).
 Все команды выполняются из корня проекта.
 
 ## Ноутбук, Buildroot и VM
@@ -44,6 +45,7 @@ QEMU создаёт виртуальную плату, загружает ядр
 | --- | --- |
 | `Makefile` | Удобные команды поверх Buildroot |
 | `apps/smarthub-demo/` | Исходники учебного Rust-приложения, Cargo.toml и Cargo.lock |
+| `apps/smarthub-runtime/` | Сервис хаба, сетевые/голосовые адаптеры и веб-панель |
 | `buildroot-external/external.desc` | Имя внешнего дерева: SMARTHUB |
 | `buildroot-external/Config.in` | Меню собственных пакетов |
 | `buildroot-external/external.mk` | Подключение рецептов из `package/*/*.mk` |
@@ -84,6 +86,9 @@ make run
 зафиксированный SHA-256. Сборка использует готовый toolchain Bootlin с glibc.
 QEMU для хоста также собирается Buildroot; системная установка QEMU не нужна.
 Необходимые пакеты Buildroot и их источники загружаются при первой сборке.
+Зависимости рабочего сервиса автоматически подготавливаются в `dl/` по
+Cargo.lock, затем Cargo собирает его офлайн. Установлены MQTT-брокер и
+доверенные CA для проверки HTTPS.
 Для приложения Buildroot также загружает свою зафиксированную версию Rust
 и стандартную библиотеку для ARM64. Они устанавливаются в `output/.../host/`,
 а в образ VM попадает готовое приложение. Для нативной разработки на ноутбуке
@@ -122,6 +127,8 @@ cat /etc/os-release
 ls /usr/bin
 smarthub-demo --help
 smarthub-demo --hello
+smarthub-runtime ctl status
+smarthub-runtime ctl text 'включи свет'
 smarthub-resources
 free -m
 df -h
@@ -154,6 +161,10 @@ overlay или в рецепт пакета и выполните `make build`.
 | `make run RAM_MB=128` | Открывает интерактивную консоль VM |
 | `make measure RAM_MB=128` | Автоматически входит в VM, снимает отчёт и выключает её |
 | `make smoke` | Проверяет `--version` и `--hello` учебного CLI в VM и сохраняет лог |
+| `make runtime-native` | Запускает веб-панель/сервис на ноутбуке |
+| `make runtime-test` | Проверяет модули и локальные HTTP/TLS-интеграции |
+| `make benchmark RAM_MB=128 RESERVE_MIB=32` | Нагрузка прототипа с синтетическим резервом 32 МиБ |
+| `make benchmark-matrix` | Матрица 64/128/256 МиБ и модельных резервов |
 | `make menuconfig` | Открывает настройки Buildroot |
 | `make savedefconfig` | Сохраняет текущие настройки в файл проекта |
 | `make configure` | Заменяет текущую конфигурацию сохранённым defconfig |
@@ -220,7 +231,8 @@ cargo fmt --manifest-path apps/smarthub-demo/Cargo.toml -- --check
 
 ## Измерения ресурсов
 
-Первые результаты: [базовое потребление ресурсов](resource-baseline.md).
+Первые результаты: [базовый Linux](resource-baseline.md).
+Рабочий сервис: [новые измерения](runtime-resources.md).
 
 ```sh
 make measure RAM_MB=128
@@ -246,10 +258,10 @@ ls -lh output/qemu-aarch64/images/
 du -h output/qemu-aarch64/images/*
 ```
 
-Первый отчёт описывает только базовый Linux. Для выбора RAM нужны также
-измерения аудиотракта, wake word, AI Router, сетевых соединений и пиков
-их одновременной работы. Время CPU в эмуляции не является измерением
-производительности RK3308. Ядро и драйверы физической платы изменят базу.
+Первоначальный отчёт описывает только базовый Linux. Текущий образ включает
+сервис и MQTT; `make benchmark` проверяет их вместе с аудио и HTTP-нагрузкой.
+Для итогового бюджета ещё нужны измерения реального wake-word движка, AEC и
+драйверов платы. Время CPU в эмуляции не является скоростью RK3308.
 
 Основа конфигурации — `qemu_aarch64_virt_defconfig` из Buildroot 2026.11;
 исходники Buildroot распространяются под GPL-2.0-or-later.

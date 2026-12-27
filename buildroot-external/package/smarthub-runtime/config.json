@@ -1,0 +1,9 @@
+{
+  "api": { "listen": "127.0.0.1:8080", "max_requests": 4 },
+  "storage": { "database": "/var/lib/smarthub/state.sqlite", "history_rows": 128, "event_rows": 128 },
+  "audio": { "source": "silence", "sample_rate": 16000, "channels": 2, "pre_roll_ms": 1000, "max_utterance_ms": 5000 },
+  "mqtt": { "enabled": true, "host": "127.0.0.1", "port": 1883, "prefix": "smarthub", "virtual_device": false },
+  "providers": [],
+  "routes": [],
+  "tools": []
+}

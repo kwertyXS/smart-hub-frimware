@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+reserve=${1:-0}
+seconds=${2:-10}
+fixture_pid=
+runtime_pid=
+cleanup() {
+    [ -z "$runtime_pid" ] || kill "$runtime_pid" 2>/dev/null || true
+    [ -z "$fixture_pid" ] || kill "$fixture_pid" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+echo RUNTIME_IDLE_BEGIN
+smarthub-runtime ctl status
+smarthub-resources
+echo RUNTIME_IDLE_END
+/etc/init.d/S60smarthub stop
+mkdir -p /run/smarthub-fixture
+smarthub-runtime fixture --directory /run/smarthub-fixture >/tmp/smarthub-fixture.log 2>&1 &
+fixture_pid=$!
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    [ ! -f /run/smarthub-fixture/ca.der ] || break
+    sleep 0.3
+done
+[ -f /run/smarthub-fixture/ca.der ] || { cat /tmp/smarthub-fixture.log; exit 1; }
+smarthub-runtime prepare-bench --output /run/smarthub-bench.json --reserve-mib "$reserve"
+rm -f /tmp/smarthub-bench.sqlite /tmp/smarthub-bench.sqlite-shm /tmp/smarthub-bench.sqlite-wal
+SMARTHUB_FIXTURE_API_KEY=local-fixture smarthub-runtime serve --config /run/smarthub-bench.json >/tmp/smarthub-bench-service.log 2>&1 &
+runtime_pid=$!
+ready=0
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if smarthub-runtime ctl status >/dev/null 2>&1; then ready=1; break; fi
+    sleep 0.3
+done
+[ "$ready" -eq 1 ] || { cat /tmp/smarthub-bench-service.log; exit 1; }
+sleep 1
+echo "RUNTIME_AUXILIARIES_BEGIN fixture_pid=$fixture_pid runtime_pid=$runtime_pid"
+smarthub-runtime exercise --pid "$runtime_pid" --seconds "$seconds" --clients 4 --report /tmp/smarthub-benchmark.json
+echo RUNTIME_AUXILIARIES_END

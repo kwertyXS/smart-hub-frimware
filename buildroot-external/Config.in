@@ -1,3 +1,4 @@
 menu "SmartHub packages"
 source "$BR2_EXTERNAL_SMARTHUB_PATH/package/smarthub-demo/Config.in"
+source "$BR2_EXTERNAL_SMARTHUB_PATH/package/smarthub-runtime/Config.in"
 endmenu

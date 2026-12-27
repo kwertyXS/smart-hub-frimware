@@ -168,12 +168,20 @@ cargo fmt --manifest-path apps/smarthub-demo/Cargo.toml -- --check
 
 ## Внешние зависимости
 
+Для рабочего `smarthub-runtime` подготовка уже автоматизирована:
+`make runtime-deps` сохраняет vendored-зависимости в `dl/` по хешу Cargo.lock.
+`make build` и `make br TARGET=smarthub-runtime-rebuild` вызывают её автоматически.
+Рецепт создаёт Cargo source override в рабочем каталоге Buildroot, поэтому
+сама компиляция использует `--offline --locked`. Кэши остаются вне Git.
+Нативная сборка использует `CARGO_HOME=$PWD/dl/smarthub-cargo-home`.
+Рабочий цикл и тесты описаны в [runtime](runtime.md).
+
 Cargo.lock хранит точные версии зависимостей. Buildroot собирает Cargo-пакеты
 с `--offline --locked`: к этому моменту исходники зависимостей уже должны быть
 доступны. У `smarthub-demo` внешних зависимостей нет, поэтому дополнительная
 подготовка для него не нужна.
 
-Для локальных/override-исходников автоматический этап загрузки и vendoring
+Для других локальных/override-исходников автоматический этап загрузки и vendoring
 Buildroot пропускается. После добавления crate требуется отдельно подготовить
 его зависимости. Один вариант — выполнить из каталога приложения
 `cargo vendor --locked vendor` и добавить выведенные секции `[source.*]` в
